@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mahazona Predictor</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111a2e;
+      --accent: #3aa0ff;
+      --text: #e6f1ff;
+      --muted: #8aa0bf;
+      --good: #4caf50;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px; background: radial-gradient(1200px 600px at 20% 0%, #0f1a30 0%, #0b1220 60%, #09101c 100%);
+      color: var(--text); font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif;
+    }
+    h1 { margin: 0 0 16px; font-size: 22px; letter-spacing: 0.2px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+    .card {
+      background: linear-gradient(180deg, rgba(58,160,255,0.08), rgba(58,160,255,0.02));
+      border: 1px solid rgba(58,160,255,0.25);
+      border-radius: 14px; padding: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      max-width: 720px; margin: 0 auto 18px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: block; }
+    input {
+      width: 100%; padding: 12px 12px; border-radius: 10px; border: 1px solid rgba(58,160,255,0.35);
+      background: #0c1526; color: var(--text); outline: none; transition: border-color 0.2s ease;
+      font-size: 14px;
+    }
+    input:focus { border-color: var(--accent); }
+    .row { display: flex; gap: 10px; align-items: center; }
+    button {
+      padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(58,160,255,0.45);
+      background: linear-gradient(180deg, #1a2a48, #13223d); color: var(--text); cursor: pointer;
+      font-weight: 600; letter-spacing: 0.2px; transition: transform 0.05s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    button:hover { border-color: var(--accent); box-shadow: 0 6px 18px rgba(58,160,255,0.25); }
+    button:active { transform: translateY(1px); }
+    .out {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 14px;
+    }
+    .pill {
+      background: #0c1526; border: 1px solid rgba(58,160,255,0.35); border-radius: 12px; padding: 12px;
+    }
+    .pill h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .pill .val { font-size: 16px; font-weight: 700; color: var(--text); letter-spacing: 0.3px; }
+    .muteline { font-size: 12px; color: var(--muted); margin-top: 10px; }
+    .ok { color: var(--good); font-weight: 700; }
+    .footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 18px; }
+    .tz { font-weight: 600; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Mahazona Predictor</h1>
+    <div class="sub">Logic: integer part ×2 minutes → base time; decimal digit sum ×2 minutes → next signal; best window ±3 minutes.</div>
+
+    <div class="grid">
+      <div>
+        <label>History time (HH:MM:SS)</label>
+        <input id="historyTime" type="text" placeholder="22:54:04" value="22:54:04" />
+      </div>
+      <div>
+        <label>Multiplier (e.g., 14.35)</label>
+        <input id="multiplier" type="text" placeholder="14.35" value="14.35" />
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:12px;">
+      <button id="predictBtn">Predict</button>
+      <button id="clearBtn" style="background:#0c1526;">Clear</button>
+    </div>
+
+    <div class="out" id="output" style="display:none;">
+      <div class="pill">
+        <h3>Base prediction</h3>
+        <div class="val" id="baseOut">—</div>
+      </div>
+      <div class="pill">
+        <h3>Next signal</h3>
+        <div class="val" id="nextOut">—</div>
+      </div>
+      <div class="pill">
+        <h3>Best window</h3>
+        <div class="val" id="bestOut">—</div>
+      </div>
+    </div>
+
+    <div class="muteline" id="note" style="display:none;"></div>
+  </div>
+
+  <div class="footer">
+    Local time zone assumed: <span class="tz" id="tzName">—</span>. For Sri Lanka, use Asia/Colombo (IST +5:30).
+  </div>
+
+  <script>
+    // Utility: parse HH:MM:SS into a Date anchored to today
+    function parseTimeToDate(hms) {
+      const parts = hms.trim().split(":");
+      if (parts.length < 2 || parts.length > 3) throw new Error("Time must be HH:MM or HH:MM:SS");
+      const now = new Date();
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const s = parts[2] ? parseInt(parts[2], 10) : 0;
+      if ([h, m, s].some(n => Number.isNaN(n))) throw new Error("Invalid time numbers");
+      d.setHours(h, m, s, 0);
+      return d;
+    }
+
+    // Utility: format Date to HH:MM:SS
+    function fmtHMS(d) {
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const ss = String(d.getSeconds()).padStart(2, "0");
+      return `${hh}:${mm}:${ss}`;
+    }
+
+    // Logic: integer part ×2; decimal digit sum ×2
+    function mahazonaPredict(historyTimeStr, multiplierStr) {
+      // Parse time
+      const baseDate = parseTimeToDate(historyTimeStr);
+
+      // Parse multiplier safely
+      const m = Number(multiplierStr);
+      if (!Number.isFinite(m)) throw new Error("Multiplier must be a valid number");
+
+      // Step 1: integer part ×2 minutes
+      const intPart = Math.trunc(Math.abs(m)); // use absolute to avoid negative edge cases
+      const baseMinutes = intPart * 2;
+      const baseTime = new Date(baseDate.getTime() + baseMinutes * 60_000);
+
+      // Step 2: decimal digit sum ×2 minutes (only digits after decimal point)
+      const raw = multiplierStr.trim();
+      let decDigits = "0";
+      if (raw.includes(".")) {
+        const after = raw.split(".")[1] || "";
+        // keep only digits (ignore trailing x or spaces)
+        decDigits = (after.match(/\d+/g) || ["0"]).join("");
+      }
+      const digitSum = decDigits.split("").reduce((acc, d) => acc + Number(d), 0);
+      const nextMinutes = digitSum * 2;
+      const nextTime = new Date(baseTime.getTime() + nextMinutes * 60_000);
+
+      // Step 3: best window ±3 minutes (we’ll show next → next+3)
+      const bestStart = nextTime;
+      const bestEnd = new Date(nextTime.getTime() + 3 * 60_000);
+
+      return {
+        base: fmtHMS(baseTime),
+        next: fmtHMS(nextTime),
+        best: `${fmtHMS(bestStart)} – ${fmtHMS(bestEnd)}`
+      };
+    }
+
+    // Wire UI
+    const historyInput = document.getElementById("historyTime");
+    const multiplierInput = document.getElementById("multiplier");
+    const predictBtn = document.getElementById("predictBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const output = document.getElementById("output");
+    const baseOut = document.getElementById("baseOut");
+    const nextOut = document.getElementById("nextOut");
+    const bestOut = document.getElementById("bestOut");
+    const note = document.getElementById("note");
+    const tzName = document.getElementById("tzName");
+
+    // Show local TZ
+    try {
+      tzName.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
+    } catch {
+      tzName.textContent = "Local";
+    }
+
+    predictBtn.addEventListener("click", () => {
+      note.style.display = "none";
+      note.textContent = "";
+      try {
+        const res = mahazonaPredict(historyInput.value, multiplierInput.value);
+        baseOut.textContent = res.base;
+        nextOut.textContent = res.next;
+        bestOut.textContent = res.best;
+        output.style.display = "grid";
+        note.style.display = "block";
+        note.innerHTML = `Logic applied: <span class="ok">OK</span> — integer part ×2 → base; decimal digit sum ×2 → next; window ±3 min.`;
+      } catch (err) {
+        output.style.display = "none";
+        note.style.display = "block";
+        note.textContent = err.message || "Invalid input";
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      historyInput.value = "";
+      multiplierInput.value = "";
+      output.style.display = "none";
+      note.style.display = "none";
+      note.textContent = "";
+      historyInput.focus();
+    });
+  </script>
+</body>
+</html>
